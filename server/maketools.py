@@ -344,7 +344,9 @@ def cmd_drums(path, out):
     for k, i in enumerate(idx):
         if sig[k, 0] < 0.4:
             continue
-        t = round(i * D_HOP / D_SR, 4)
+        # (+25 ms: a frame's time is where its window starts, so a hit shows up that much early; measured against
+        # Harmonix drum charts)
+        t = round(i * D_HOP / D_SR + 0.025, 4)
         st = round(float(sig[k, 0] * min(1.5, tot[i] / (np.percentile(tot, 99) + 1e-6))), 3)
         if sig[k, 1] > 0.5:
             hits.append([t, 'kick', st])
