@@ -3,6 +3,7 @@ import { reactive } from 'vue';
 import { onYargMessage } from './yarg.js';
 import { onLibraryMessage } from './library.js';
 import { onEncoreMessage } from './encore.js';
+import { onMakeMessage } from './make.js';
 
 export const conn = reactive({
   connected: false, // connected to the server?
@@ -10,6 +11,7 @@ export const conn = reactive({
   code: '',         // the server's code fingerprint
   app: false,       // the server runs inside the desktop app
   platform: '',     // the server computer's OS (darwin | win32 | linux)
+  local: false,     // this page is open on the server computer (where charts are made)
 });
 
 let es = null;
@@ -20,10 +22,11 @@ export function connect() {
   es.onerror = () => { conn.connected = false; };
   es.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
-    if (msg.type === 'snapshot') { conn.lan = msg.lan || []; conn.code = msg.code || ''; conn.app = !!msg.app; conn.platform = msg.platform || ''; }
+    if (msg.type === 'snapshot') { conn.lan = msg.lan || []; conn.code = msg.code || ''; conn.app = !!msg.app; conn.platform = msg.platform || ''; conn.local = !!msg.local; }
     onYargMessage(msg);
     onLibraryMessage(msg);
     onEncoreMessage(msg);
+    onMakeMessage(msg);
   };
 }
 

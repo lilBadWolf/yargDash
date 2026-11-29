@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import DashView from './views/DashView.vue';
 import SettingsView from './views/SettingsView.vue';
 import LibraryView from './views/LibraryView.vue';
+import MakeView from './views/MakeView.vue';
 import SongModal from './components/SongModal.vue';
 import QrModal from './components/QrModal.vue';
 import { route, go } from './lib/router.js';
@@ -12,7 +13,7 @@ import { yarg } from './lib/yarg.js';
 import logo from './assets/logo.svg';
 import { startKeysLights } from './lib/keyslights.js';
 
-const current = computed(() => ({ settings: SettingsView, library: LibraryView }[route.view] || DashView));
+const current = computed(() => ({ settings: SettingsView, library: LibraryView, make: MakeView }[route.view] || DashView));
 // a The ONE keyboard's key lights follow the song in every view
 startKeysLights();
 const streamOk = computed(() => yarg.detected && yarg.clock.stream);
@@ -37,6 +38,7 @@ const holdEnd = () => clearTimeout(holdTimer);
       <nav v-if="!route.artist">
         <button :class="{ active: route.view === 'dash' }" @click="go('dash')">Dashboard</button>
         <button :class="{ active: route.view === 'library' }" @click="go('library')">Library</button>
+        <button v-if="conn.local" :class="{ active: route.view === 'make' }" @click="go('make')">Make</button>
         <button :class="{ active: route.view === 'settings' }" @click="go('settings')">Settings</button>
       </nav>
     </header>

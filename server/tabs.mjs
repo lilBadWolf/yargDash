@@ -39,8 +39,15 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length 
 // staves with no strings; older ones (.gp5/.gp4/.gp3) give every track strings, so there only the instrument
 // sound and the name tell. Tab-makers often give vocal lines a synth sound, and leave program 0 (piano) on
 // anything, so a name that says otherwise wins, and program 0 alone isn't enough.
-const KEYS_NAME = /piano|keys|keyboard|organ|synth|clav|rhodes|wurli|harpsi|mellotron|hammond|moog|celest|e\.?\s?piano|\bpad\b|\bep\b/i;
-const NOT_KEYS = /vocal|voice|vox|sing|choir|guitar|gtr|bass|harmonica|drum|perc|sax|trumpet|horn|violin|cello|flute|banjo|mandolin|ukulele/i;
+const KEYS_NAME = /piano|\bpno\b|keys|keyboard|organ|synth|clav|rhodes|wurli|harpsi|mellotron|hammond|moog|celest|e\.?\s?piano|\bpad\b|\bep\b/i;
+const NOT_KEYS = /vocal|\bvoc\b|voice|vox|sing|choir|guitar|gtr|bass|harmonica|drum|perc|sax|trumpet|horn|violin|cello|flute|banjo|mandolin|ukulele/i;
+// A piano part split into hands, one track each: "Right" / "Left", "RH", "L.H.", "Left Hand", "Piano [ R ]",
+// "Keys (L)"…: 0 right, 1 left, -1 neither. HAND_MARK finds the marker, to name the two hands together.
+const HAND_MARK = /^\s*(right|left|r|l)\.?\s*$|\b(right|left)\s*hand\b|\b([rl])\.?\s?h\b\.?|[\[(]\s*(right|left|r|l)\.?\s*[\])]/i;
+const handOf = (name) => {
+  const m = HAND_MARK.exec(name || '');
+  return m ? (/^r/i.test(m[1] || m[2] || m[3] || m[4]) ? 0 : 1) : -1;
+};
 function isKeys(t) {
   const staves = t.staves.filter((s) => !s.isPercussion);
   if (!staves.length) return false;
@@ -49,6 +56,7 @@ function isKeys(t) {
   if (NOT_KEYS.test(name)) return false;
   if (!staves.some((s) => s.tuning?.length)) return true;            // a stave with no strings: written for keyboard
   const p = t.playbackInfo?.program ?? -1;
+  if (handOf(name) >= 0 && p >= 0 && p <= 23) return true;           // "Right" / "Left" (hand) on a piano sound
   return (p >= 1 && p <= 23) || (p >= 80 && p <= 103);                 // pianos, chromatic percussion, organs; synths
 }
 // A bassline: tabbed on 4 or 5 strings, or named a bass and tuned low. A keyboard-sounding part tabbed like that
@@ -90,7 +98,7 @@ export function createTabs({ dataDir, log, broadcast, onChange = () => {} }) {
   // remembered in <data>/tabs/kinds.json by file and date. kindsOf() answers from that (null = not known yet);
   // the library is told to refresh when new answers are in.
   const kindsFile = path.join(dir, 'kinds.json');
-  const KINDS_VERSION = 2;     // bumped when the rules for telling instruments apart change: everything is read again
+  const KINDS_VERSION = 4;     // bumped when the rules for telling instruments apart change: everything is read again
   let kinds = {};              // file -> { mtime, kinds: ['guitar', 'bass', 'keys'] }
   try { const k = JSON.parse(fs.readFileSync(kindsFile, 'utf8')); if (k.version === KINDS_VERSION) kinds = k.files || {}; } catch {}
   const queue = new Set();
@@ -191,8 +199,28 @@ export function createTabs({ dataDir, log, broadcast, onChange = () => {} }) {
       for (const a of mb.tempoAutomations || []) tempo = a.value || tempo;
       return { bar: mb.index, len, sec: (len / 960) * (60 / tempo), section: mb.section?.text || null }; // 960 ticks per quarter
     });
-    const tracks = [];
+    const tracks = [], drums = [];
     for (const t of score.tracks) {
+      // a drum part (for the chart maker): [tick, dur, General MIDI drum, 0, flags] — .gp3-5 files number their drums
+      // that way already; newer ones point into the track's own list of drums, which says the number
+      const perc = t.staves.find((s) => s.isPercussion);
+      if (perc && !t.staves.some((s) => !s.isPercussion && s.tuning?.length)) {
+        const arts = t.percussionArticulations || [];
+        const bars = perc.bars.map((bar) => {
+          const notes = [];
+          for (const v of bar.voices) for (const b of v.beats) {
+            if (b.isEmpty) continue;
+            for (const n of b.notes) {
+              const a = n.percussionArticulation;
+              const midi = a >= 0 ? (a < arts.length && arts[a]?.outputMidiNumber ? arts[a].outputMidiNumber : a) : n.fret;
+              if (midi > 0) notes.push([b.playbackStart, b.playbackDuration, midi, 0, n.isGhost ? TAB.GHOST : 0]);
+            }
+          }
+          return { notes, chords: [] };
+        });
+        drums.push({ name: t.name || 'Drums', kind: 'drums', tuning: [], capo: 0, bars, count: bars.reduce((x, b) => x + b.notes.length, 0) });
+        continue;
+      }
       // keyboard parts: real pitches, every staff (right hand on top), for the Keys view
       if (isKeys(t)) {
         const bars = score.masterBars.map(() => ({ notes: [], chords: [] }));
@@ -236,7 +264,20 @@ export function createTabs({ dataDir, log, broadcast, onChange = () => {} }) {
       const kind = isBassTuning(t.name, tuning) || /bass/i.test(t.name) ? 'bass' : 'guitar';
       tracks.push({ name: t.name || `Track ${t.index + 1}`, kind, tuning, capo: st.capo || 0, bars, count: bars.reduce((a, b) => a + b.notes.length, 0) });
     }
-    const data = { title: score.title, artist: score.artist, played, tracks: tracks.filter((t) => t.count > 0) };
+    // a right-hand and a left-hand track (just one of each): one piano part, the hands marked as such
+    const hands = [0, 1].map((h) => tracks.filter((t) => t.kind === 'keys' && handOf(t.name) === h));
+    if (hands[0].length === 1 && hands[1].length === 1) {
+      const [r, l] = [hands[0][0], hands[1][0]];
+      const bars = r.bars.map((b, i) => ({
+        notes: [...b.notes.map((n) => [n[0], n[1], n[2], 0, n[4]]), ...(l.bars[i]?.notes || []).map((n) => [n[0], n[1], n[2], 1, n[4]])].sort((a, b) => a[0] - b[0]),
+        chords: [...b.chords, ...(l.bars[i]?.chords || [])],
+      }));
+      const base = r.name.replace(HAND_MARK, '').replace(/[\s:–-]+$/, '').trim();
+      tracks.splice(tracks.indexOf(r), 1, { name: `${base && handOf(base) < 0 ? base : 'Piano'} (both hands)`, kind: 'keys', tuning: [], capo: 0, bars, count: r.count + l.count });
+      tracks.splice(tracks.indexOf(l), 1);
+    }
+    // (drum parts last: the other tracks keep the ids they've always had, gp0, gp1…)
+    const data = { title: score.title, artist: score.artist, played, tracks: [...tracks, ...drums].filter((t) => t.count > 0) };
     parsedCache.set(full, { mtime, data });
     return data;
   }
@@ -270,8 +311,16 @@ export function createTabs({ dataDir, log, broadcast, onChange = () => {} }) {
   }
   // the chart's notes for the instrument we line up with, and a "how many tab note times land on one" scorer
   function scorer(gp, chart) {
-    const ref = gp.tracks.find((t) => t.kind === 'guitar') || gp.tracks.find((t) => t.kind === 'bass') || gp.tracks[0];
-    const onsets = (ref?.kind === 'bass' ? chart?.onsets?.bass : chart?.onsets?.guitar) || chart?.onsets?.guitar || chart?.onsets?.bass;
+    // a tab track and the chart part of the same instrument (guitar, then bass, then keys); a vocal line tabbed on
+    // strings ("Voice") is no guide. Else the first track against whatever the chart has.
+    const o = chart?.onsets || {};
+    const usable = gp.tracks.filter((t) => !/vocal|\bvoc\b|voice|vox|sing|choir/i.test(t.name || ''));
+    let ref = null, onsets = null;
+    for (const kind of ['drums', 'guitar', 'bass', 'keys']) { // (drums: only the chart maker has drum hits to match)
+      const t = usable.find((x) => x.kind === kind);
+      if (t && o[kind]?.length) { ref = t; onsets = o[kind]; break; }
+    }
+    if (!ref) { ref = usable.find((x) => x.kind !== 'drums') || null; onsets = o.guitar || o.bass || o.keys; }
     if (!ref || !onsets?.length) return null;
     const near = (t) => {
       let lo = 0, hi = onsets.length - 1;
@@ -530,7 +579,7 @@ export function createTabs({ dataDir, log, broadcast, onChange = () => {} }) {
     return set?.length === t.strings ? { ...t, tuning: set, tuningFrom: 'set' } : { ...t, tuningFrom: t.tuningFrom || 'file' };
   };
   // (a keyboard part none of whose notes land in the song is left out)
-  const allTracks = () => [...proTracks(), ...mapped.tracks].filter((t) => t.kind !== 'keys' || t.notes.length).map(withTuning);
+  const allTracks = () => [...proTracks(), ...mapped.tracks].filter((t) => t.kind !== 'drums' && (t.kind !== 'keys' || t.notes.length)).map(withTuning);
 
   // ---------- adding a file ----------
   // Attach a Guitar Pro file to a song: the one YARG is playing, or `forSong` ({ name, artist }, from the library).
@@ -689,6 +738,17 @@ export function createTabs({ dataDir, log, broadcast, onChange = () => {} }) {
       try { names = fs.readdirSync(dir).filter((f) => GP_EXT.test(f)); } catch {}
       return list.map((s) => { try { return findFile(s, names); } catch { return null; } });
     },
+    // For the chart maker (make.mjs): a song's Guitar Pro file laid on a beat grid made from its audio.
+    // chartData { beats: [[t, k]], onsets: { guitar, bass, keys } } -> { file, match, offset, tracks: [{ name, kind,
+    // tuning, capo, notes }] } (notes as the Tab / Keys views get them, in seconds), or null when it has no tab.
+    async layFor(s, chartData) {
+      const file = findFile(s);
+      if (!file) return null;
+      const g = { file, ...(await parseGp(file)) };
+      const m = computeMapped(g, chartData, s);
+      return { file, match: m.match ?? null, offset: m.offset, ratio: m.q ?? 1,
+        tracks: m.tracks.map((t) => ({ name: t.name, kind: t.kind, tuning: t.tuning, capo: t.capo || 0, notes: t.notes })) };
+    },
     // How a song's tabs look without playing it: its chart's Pro parts and its Guitar Pro file, lined up with the chart.
     async analyze(s, chartData) {
       const out = { file: null, error: '', match: null, ratio: 1, changes: [], auto: true, tracks: [] };
@@ -700,7 +760,7 @@ export function createTabs({ dataDir, log, broadcast, onChange = () => {} }) {
         const g = { file, ...(await parseGp(file)) };
         const m = computeMapped(g, chartData, s);
         Object.assign(out, { match: m.match ?? null, ratio: m.q ?? 1, auto: m.auto, changes: m.changes || [], title: g.title || '', artist: g.artist || '' });
-        out.tracks.push(...g.tracks.map((tr, i) => ({ id: `gp${i}`, name: tr.name, kind: tr.kind, source: 'gp', strings: tr.tuning.length, tuning: tr.tuning, count: tr.count })));
+        out.tracks.push(...g.tracks.map((tr, i) => ({ id: `gp${i}`, name: tr.name, kind: tr.kind, source: 'gp', strings: tr.tuning.length, tuning: tr.tuning, count: tr.count })).filter((t) => t.kind !== 'drums'));
         out.playedBars = g.played.length;
       } catch (e) { out.error = `Couldn't read ${file}: ${e.message}`; }
       return out;

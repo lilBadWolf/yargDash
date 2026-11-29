@@ -15,6 +15,7 @@ A live dashboard for a running [YARG](https://yarg.in) game. Run it on the compu
 - 📚 **Library**: browse and search every song, see what's in it and whether its tab lines up
 - 🛒 **Encore**: search Chorus Encore for more charts and download them straight into YARG's song folder, seeing which ones you already have
 - 🎧 **Practice**: play any song's audio on the YARG computer while YARG is closed, and follow its tabs and charts: loop a section, slow it down, mute your part
+- 🪄 **Make a chart**: turn any song's audio into a YARG chart (drums, guitar, bass, keys, vocals with pitch and lyrics), then fix it up in the editor and send it to YARG
 - 📱 **Performer pages**: a QR code opens any of these on a phone with no controls
 
 ✨ It doesn't change YARG. It reads the song YARG is playing and the song file itself, and follows YARG's UDP data stream for timing. Works on macOS, Windows and Linux.
@@ -174,7 +175,21 @@ When YARG isn't running, a song in the Library has a ▶️ **Practice** button 
 - 🐢 slow down to 50% (or up to 125%) without changing the pitch
 - 🔇 mute any of the song's stems (Guitar, Bass, Drums, Vocals…) to play that part yourself
 
-Lanes and Click are hidden while practising. Starting YARG ends practice. The audio comes from the song's stems (`song.ogg`, `guitar.opus`… in its folder or `.sng`). A Rock Band song's audio is one multichannel `.mogg`, which browsers can't play: the first time you practise one, yargDash splits it into a stem per instrument (a few seconds), kept for the last few songs in its data folder.
+Click is hidden while practising. Starting YARG ends practice. The audio comes from the song's stems (`song.ogg`, `guitar.opus`… in its folder or `.sng`). A Rock Band song's audio is one multichannel `.mogg`, which browsers can't play: the first time you practise one, yargDash splits it into a stem per instrument (a few seconds), kept for the last few songs in its data folder.
+
+### 🪄 Make a chart
+
+The **Make** tab (on the YARG computer) turns a song's audio (mp3, m4a, flac, wav, ogg…) into a chart, then lets you fix it up and send it to YARG.
+
+1. 🧰 **Install the chart tools** once, from the Make tab: it makes a Python environment (Python 3.9–3.13 needed, from python.org or Homebrew) in `~/.yargdash/chart-tools` with [Demucs](https://github.com/facebookresearch/demucs), [Beat This!](https://github.com/CPJKU/beat_this), [CREPE](https://github.com/maxrmorrison/torchcrepe) and [Whisper](https://github.com/openai/whisper). It's a few GB (mostly PyTorch). Everything runs on your computer, on the Apple GPU where there is one.
+2. 🎵 **Drop a song in.** Before it starts, check the name and artist, and optionally add:
+   - 🎸 the song's **Guitar Pro tab**: guitar, bass and keys are charted from its notes (right notes, chords and lanes), and its drum track helps place the drum hits
+   - 🎤 the **lyrics** (paste them, or *Look them up* on [LRCLIB](https://lrclib.net)). Left empty, they're looked up when it starts
+3. ▶️ **Start.** A few minutes for a song: it splits the song into stems, finds the beat and bar lines, the drum hits (kick, snare, cymbals, toms), the bass and guitar notes, the singer's pitch, where each lyric word is sung, and the sections. Charting the parts from all that takes a moment more, with Expert first and the easier difficulties made from it.
+4. ✏️ **Edit**: the timeline shows the waveform, the beat grid and each part's notes (vocals as a piano roll over the singer's pitch). Add, move, resize and delete notes, fix the beat grid, type syllables, mark spoken lines (`#`), star power, solos and phrases. Undo/redo, and it saves as you go. The highway beside it shows how the part will play. The player plays the stems, with a metronome, note ticks, mute/solo and slow-down.
+5. 🎸 **Send to YARG** writes the song folder (`notes.mid`, the stems, album art, `song.ini`) into YARG's song folder.
+
+What to expect: the timing is close (beats, kick and snare, bass and guitar note starts), while lanes, chords and the vocal pitch are a good first draft to fix up. With a tab, guitar and bass come out much better. Keys are charted from the audio only when the song has keys you can hear. The drum, bass and guitar finders are small networks trained on Rock Band charts.
 
 ### 🎵 Menu music (macOS/Linux)
 
@@ -197,6 +212,7 @@ The QR button makes them: `#stage` lyrics, `#stage/harm2` a harmony part, `#tab/
 - 🎧 **Practice**: the page on the YARG computer plays the song's stems (served from the song file) and reports where it is; that drives the clock instead of YARG.
 - 🎹 **MIDI keyboards**: the page reads the keyboard with Web MIDI and lights its keys with MIDI messages (for The ONE keyboards, as worked out by [open-one-piano](https://github.com/vhorvath2010/open-one-piano)). Nothing goes through the server.
 - 🏆 **Scores**: YARG's own scores database.
+- 🪄 **Make a chart**: `server/maketools.py` runs in the chart tools' Python environment, one step at a time, and reports its progress; the server charts the parts from what it heard.
 
 | File | |
 |---|---|
@@ -208,6 +224,9 @@ The QR button makes them: `#stage` lyrics, `#stage/harm2` a harmony part, `#tab/
 | `server/encore.mjs` | searching and downloading charts from Chorus Encore |
 | `server/rbcon.mjs` | reading Rock Band CON packs: songs.dta, charts, album art, audio |
 | `server/rbaudio.mjs` | splitting a Rock Band song's multichannel audio into stems for practice |
+| `server/make.mjs` | Make a chart: projects, the listening steps, the chart tools' Python environment, sending songs to YARG |
+| `server/makechart.mjs`, `server/midiwrite.mjs` | turning what was heard into a chart (grid, parts, difficulties, vocals), and writing it as `notes.mid` |
+| `server/maketools.py`, `server/make*.json` | the listening (stems, beats, drums, pitch, words, notes) and the trained drum, bass and guitar networks |
 | `src/` | the page (Vue 3), built into one self-contained `dist/index.html` |
 | `scripts/start.mjs` | `npm start`: build if needed, start or restart the server |
 | `electron/` | the desktop app: window, tray, updates |

@@ -272,7 +272,7 @@ function parseMidi(buf) {
   const keysTr = byName('PART REAL_KEYS_X');
   if (keysTr) { const k = proKeys(keysTr, sec); if (k.notes.length) pro.keys = k; }
   const onsets = {};
-  for (const [key, name] of [['guitar', 'PART GUITAR'], ['bass', 'PART BASS']]) {
+  for (const [key, name] of [['guitar', 'PART GUITAR'], ['bass', 'PART BASS'], ['keys', 'PART KEYS']]) {
     const tr = byName(name);
     if (tr) onsets[key] = [...new Set(tr.events.filter((e) => e.on && e.note >= 96 && e.note <= 100).map((e) => e.tick))].sort((a, b) => a - b).map((t) => Math.round(sec(t) * 1000) / 1000);
   }
@@ -430,7 +430,7 @@ function parseChart(text) {
   for (const k of Object.keys(sections)) for (const l of sections[k]) { const m = l.match(/^(\d+)\s*=/); if (m) lastTick = Math.max(lastTick, +m[1]); }
   const phrases = buildPhrases(syls, markers.length ? markers : null).map((p) => (p.e === Infinity ? { ...p, e: p.syl[p.syl.length - 1].t + 1 } : p));
   const onsets = {};
-  for (const [key, name] of [['guitar', 'ExpertSingle'], ['bass', 'ExpertDoubleBass']]) {
+  for (const [key, name] of [['guitar', 'ExpertSingle'], ['bass', 'ExpertDoubleBass'], ['keys', 'ExpertKeyboard']]) {
     const ticks = new Set();
     for (const l of sections[name] || []) { const m = l.match(/^(\d+)\s*=\s*N\s+(\d+)/); if (m && (+m[2] <= 4 || +m[2] === 7)) ticks.add(+m[1]); }
     if (ticks.size) onsets[key] = [...ticks].sort((a, b) => a - b).map((t) => Math.round(sec(t) * 1000) / 1000);
@@ -460,7 +460,8 @@ export function loadLyrics(location, which = {}) {
   if (!mid && !chart) throw new Error('no notes.mid or notes.chart found');
   const out = mid ? parseMidi(mid) : parseChart(chart.toString('utf8'));
   // a stray event far past the end of a chart shouldn't produce hours of bar lines
-  const end = Math.max(0, ...Object.values(out.parts).flatMap((pt) => pt.phrases.map((p) => p.e)), ...out.sections.map((x) => x.t)) + 120;
+  const lastNote = Object.values(out.lanes || {}).map((l) => l.notes[l.notes.length - 1]?.[0] ?? 0);
+  const end = Math.max(0, ...Object.values(out.parts).flatMap((pt) => pt.phrases.map((p) => p.e)), ...out.sections.map((x) => x.t), ...lastNote) + 120;
   out.beats = out.beats.filter(([t]) => t <= end);
   out.measures = out.beats.filter(([, k]) => k === 0).map(([t]) => t);
   try { out.tunings = proTunings(songMetadata(location, which)); } catch { out.tunings = {}; }

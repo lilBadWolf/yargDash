@@ -41,6 +41,17 @@
 //   POST /encore/search   {q, artist, page, instrument}  search Chorus Encore (enchor.us) -> { found, page, pages, unit, charts } (see encore.mjs)
 //   POST /encore/download {md5}                          download a chart from the last searches into YARG's song folder (this computer only)
 //   GET  /encore/status                                  where downloads go, how many were downloaded here, downloads in progress
+//   Make a chart (make.mjs; this computer only):
+//   GET  /make/list                    projects, the chart tools' state, where exports go
+//   GET  /make/project?id=             a project in full: steps, chart, the analysis to draw in the editor
+//   GET  /make/file?id=&what=drums|bass|vocals|guitar|piano|other|mix|cover   its audio (byte ranges) / cover art
+//   GET  /make/peaks?id=&which=mix|drums|…   a waveform (the loudest sample every 10 ms, 0-255, base64)
+//   POST /make/new?name=file.mp3  (raw bytes)   a new project from a song's audio (nothing runs until /make/run)
+//   POST /make/tab?id=&name=x.gp5 (raw bytes)   its Guitar Pro tab (guitar, bass, keys get charted from it)
+//   POST /make/save   {id, chart?, meta?}       POST /make/lyrics {id, text}     POST /make/lyrics/find {id}
+//   POST /make/run {id, steps?, only?} (no steps: start, or carry on with, the whole thing)
+//   POST /make/stop   {id}   POST /make/export {id} (a song folder in YARG's songs)   POST /make/delete {id}
+//   POST /make/tools/check · /make/tools/install   the chart tools' Python environment
 //
 // The desktop app (electron/main.mjs) runs this same file with YARGDASH_APP=1 and its own --data folder.
 
@@ -55,6 +66,7 @@ import { createYarg } from './yarg.mjs';
 import { createTabs } from './tabs.mjs';
 import { createLibrary } from './library.mjs';
 import { createEncore } from './encore.mjs';
+import { createMake } from './make.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -200,6 +212,49 @@ const server = http.createServer(async (req, res) => {
     } catch (e) { return json(400, { error: e.message }); }
     return json(404, { error: 'not found' });
   }
+  // ---- Make a chart (make.mjs): this computer only (the listening runs here, and files come from here)
+  if (url.pathname.startsWith('/make/')) {
+    if (!isLocal(req)) return json(403, { error: 'Charts are made on the YARG computer' });
+    try {
+      const id = url.searchParams.get('id') || '';
+      if (url.pathname === '/make/list') return json(200, { projects: make.list(), tools: make.tools(), folder: encore.folder() });
+      if (url.pathname === '/make/project') { const p = make.get(id); return p ? json(200, p) : json(404, { error: 'no such project' }); }
+      if (url.pathname === '/make/peaks') return json(200, make.peaks(id, url.searchParams.get('which') || 'mix') || {});
+      if (url.pathname === '/make/file') {
+        const f = make.file(id, url.searchParams.get('what') || '');
+        if (!f) return json(404, { error: 'not there' });
+        const size = fs.statSync(f.file).size;
+        let start = 0, end = size - 1;
+        const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+        if (m) {
+          if (m[1] === '') start = Math.max(0, size - Number(m[2]));
+          else { start = Number(m[1]); if (m[2] !== '') end = Math.min(end, Number(m[2])); }
+          if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+          end = Math.min(end, start + (4 << 20) - 1); // (a few MB at a time, see /library/stem)
+        }
+        res.writeHead(m ? 206 : 200, { 'Content-Type': f.type, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': 'no-cache',
+          ...(m ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) });
+        if (req.method === 'HEAD') return res.end();
+        const st = fs.createReadStream(f.file, { start, end });
+        st.on('error', () => res.destroy());
+        return st.pipe(res);
+      }
+      if (req.method !== 'POST') return json(405, { error: 'POST' });
+      if (url.pathname === '/make/new') return json(200, await make.create(url.searchParams.get('name') || 'song.mp3', await readRaw(req, 400 << 20)));
+      if (url.pathname === '/make/tab') return json(200, await make.setTab(id, url.searchParams.get('name') || '', await readRaw(req)));
+      const b = await readBody(req);
+      if (url.pathname === '/make/tools/check') return json(200, await make.checkTools());
+      if (url.pathname === '/make/tools/install') return json(200, await make.installTools());
+      if (url.pathname === '/make/save') return json(200, { ok: make.save(b.id, { chart: b.chart, meta: b.meta }) });
+      if (url.pathname === '/make/lyrics/find') return json(200, { lyrics: await make.findLyrics(b.id) });
+      if (url.pathname === '/make/lyrics') return json(200, make.setLyrics(b.id, b.text || ''));
+      if (url.pathname === '/make/run') return json(200, { ok: make.run(b.id, b.steps, b.force !== false, b.only ? { only: b.only } : {}) });
+      if (url.pathname === '/make/stop') return json(200, { ok: make.stop(b.id) });
+      if (url.pathname === '/make/export') return json(200, await make.exportSong(b.id));
+      if (url.pathname === '/make/delete') return json(200, { ok: make.remove(b.id) });
+    } catch (e) { return json(400, { error: e.message }); }
+    return json(404, { error: 'not found' });
+  }
   if (url.pathname === '/library/stem') {
     if (!isLocal(req)) return json(403, { error: 'Only from the YARG computer' });
     try {
@@ -326,6 +381,7 @@ const tabs = createTabs({ dataDir: DATA_DIR, log, broadcast, onChange: () => lib
 const yarg = createYarg({ log, broadcast, getDir: () => config.yargDir, tabs });
 const library = createLibrary({ dataDir: DATA_DIR, log, broadcast, yarg, tabs });
 const encore = createEncore({ dataDir: DATA_DIR, log, broadcast, library, getDir: () => config.encoreDir, version: VERSION });
+const make = createMake({ dataDir: DATA_DIR, log, broadcast, library, tabs, songsFolder: () => encore.folder(), version: VERSION });
 tabs.watchDownloads(path.join(os.homedir(), 'Downloads'));
 
 // Restart: start a copy of ourselves (same arguments) and exit; it waits for us to be gone (--after).

@@ -22,8 +22,8 @@ import { openModal } from '../lib/modal.js';
 import { fitRow } from '../lib/fit.js';
 
 const stage = computed(() => route.artist);
-// practice has no Lanes or Click: those fall back to the tab (performer pages keep the view in their link)
-const PRACTICE_HIDDEN = ['lanes', 'click'];
+// practice has no Click: it falls back to the tab (performer pages keep the view in their link)
+const PRACTICE_HIDDEN = ['click'];
 const mode = computed(() => route.mode || (yarg.song?.practice && PRACTICE_HIDDEN.includes(settings.mode) ? 'tab' : settings.mode));
 const part = computed(() => partKey(route.part));
 const parts = computed(() => partKeys());
