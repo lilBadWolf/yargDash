@@ -212,9 +212,38 @@ export function createMake({ dataDir, log, broadcast, library, tabs, songsFolder
   function save(id, { chart, meta }) {
     const p = projOf(id);
     if (!p) throw new Error('no such project');
-    if (meta) { p.meta = { ...p.meta, ...pick(meta, ['name', 'artist', 'album', 'genre', 'year', 'charter']) }; saveProj(p); send(p); }
+    if (meta) {
+      const was = `${p.meta.artist}|${p.meta.name}`;
+      p.meta = { ...p.meta, ...pick(meta, ['name', 'artist', 'album', 'genre', 'year', 'charter']) };
+      saveProj(p); send(p);
+      // renamed: the tab goes with it (it's found by the song's name and artist)
+      if (p.tab && p.meta.name && was !== `${p.meta.artist}|${p.meta.name}`) {
+        clearTimeout(retab[id]);
+        retab[id] = setTimeout(() => fileTab(id).catch((e) => log(`Make: tab: ${e.message}`)), 1500);
+      }
+    }
     if (chart) { chart.edited = Date.now(); writeJson(path.join(dirOf(id), 'chart.json'), chart); }
     return true;
+  }
+  // the project's tab, filed in the tab library under the song's name and artist as they are now (so the song sent
+  // to YARG has it in the Tab and Keys views): from the project's own copy, else the library's file
+  const retab = {};
+  async function fileTab(id) {
+    const p = projOf(id);
+    if (!p?.tab || !p.meta.name) return null;
+    const mine = p.tab.copy && path.join(dirOf(id), p.tab.copy), lib = path.join(dataDir, 'tabs', p.tab.file || '');
+    const buf = mine && fs.existsSync(mine) ? fs.readFileSync(mine) : p.tab.file && fs.existsSync(lib) ? fs.readFileSync(lib) : null;
+    if (!buf) { log(`Make: ${p.meta.name}: its tab file is gone`); return null; }
+    const now = { name: p.meta.name, artist: p.meta.artist }, was = p.tab.as;
+    const file = await tabs.upload(p.tab.name || p.tab.file, buf, now);
+    // the copy filed under the song's old name: taken away (only when it's the file this project put there)
+    if (was && `${was.artist}|${was.name}` !== `${now.artist}|${now.name}` && p.tab.file && p.tab.file !== file && tabs.fileFor(was) === p.tab.file) tabs.remove(was);
+    const q = projOf(id);
+    if (!q) return file;
+    q.tab = { ...q.tab, file, as: now };
+    if (!q.tab.copy) { q.tab.copy = `tab${path.extname(p.tab.name || p.tab.file).toLowerCase()}`; fs.writeFileSync(path.join(dirOf(id), q.tab.copy), buf); }
+    saveProj(q); send(q);
+    return file;
   }
   const pick = (o, keys) => Object.fromEntries(keys.filter((k) => typeof o[k] === 'string').map((k) => [k, o[k].slice(0, 200)]));
 
@@ -223,7 +252,10 @@ export function createMake({ dataDir, log, broadcast, library, tabs, songsFolder
     const p = projOf(id);
     if (!p) throw new Error('no such project');
     const file = await tabs.upload(fileName, buf, { name: p.meta.name, artist: p.meta.artist });
-    p.tab = { file, name: fileName };
+    // (and a copy kept with the project: the tab library files it under the song's name, which can still change)
+    const copy = `tab${path.extname(fileName).toLowerCase()}`;
+    fs.writeFileSync(path.join(dirOf(id), copy), buf);
+    p.tab = { file, name: fileName, copy, as: { name: p.meta.name, artist: p.meta.artist } };
     saveProj(p);
     send(p);
     if (p.steps.chart?.state === 'done') enqueue(id, ['chart'], true, { only: ['drums', 'guitar', 'bass', 'keys'] });
@@ -544,6 +576,7 @@ export function createMake({ dataDir, log, broadcast, library, tabs, songsFolder
     fs.writeFileSync(path.join(dir, 'song.ini'), `[song]\r\n${Object.entries(ini).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k} = ${v}`).join('\r\n')}\r\n`);
     p.exported = { folder: dir, at: Date.now() };
     saveProj(p);
+    if (p.tab) { clearTimeout(retab[id]); await fileTab(id).catch((e) => log(`Make: tab: ${e.message}`)); }
     send(p);
     log(`Make: exported ${p.meta.artist} - ${p.meta.name} to ${dir}`);
     library.rescan('a chart was made');
