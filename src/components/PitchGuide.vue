@@ -65,9 +65,13 @@ function setLabel(now, next, inS) { // only touch Vue when the text changes
   const l = label.value, r = Math.round(inS * 10) / 10;
   if (l.now !== now || l.next !== next || l.inS !== r) label.value = { now, next, inS: r };
 }
-// drawn only while shown (views and panels stay alive in the background, see App.vue / DashView)
-onActivated(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); });
+// drawn only while shown (views and panels stay alive in the background, see App.vue / DashView). This sits outside
+// DashView's KeepAlive, so being switched on (or a song's lyrics arriving) while the view is showing only mounts it:
+// onActivated fires just when the whole view comes back, so the drawing starts on mount too.
+const run = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); };
+onMounted(run); onActivated(run);
 onDeactivated(() => cancelAnimationFrame(raf));
+onBeforeUnmount(() => cancelAnimationFrame(raf));
 </script>
 
 <template>

@@ -1,11 +1,10 @@
-## 🎸 yargDash 1.5.1
+## 🎸 yargDash 1.5.2
 
-Make a chart: tabs stay put, drums on the beat 🥁
+The pitch guide shows up 🎤
 
 ### 🛠️ Fixed
 
-- 🎸 **A tab added to a chart project stays with the song.** Rename the song after adding its tab (easy to do on the new setup screen, when the name guessed from the file is off) and the tab follows it, and **Send to YARG** files it under the song's final name, so the Tab and Keys views have it straight away.
-- 🥁 **Drum hits are charted on time.** Every drum hit was heard about 25 ms early; they now land where they're played.
+- 🎤 **The pitch guide draws as soon as it's switched on.** Turning on **Pitch** in the lyrics view, or starting a practice song with it on, could leave the guide blank until you left the dashboard and came back. It now starts drawing straight away.
 
 ### 🪄 New in 1.5
 
@@ -15,9 +14,9 @@ Make a chart: tabs stay put, drums on the beat 🥁
 
 | | |
 |---|---|
-| 🍎 macOS, Apple Silicon | `yargDash-1.5.1-mac-arm64.dmg` |
-| 🍏 macOS, Intel | `yargDash-1.5.1-mac-x64.dmg` |
-| 🪟 Windows | `yargDash-Setup-1.5.1.exe` |
+| 🍎 macOS, Apple Silicon | `yargDash-1.5.2-mac-arm64.dmg` |
+| 🍏 macOS, Intel | `yargDash-1.5.2-mac-x64.dmg` |
+| 🪟 Windows | `yargDash-Setup-1.5.2.exe` |
 | 🐧 Linux | `.AppImage` (updates itself) or `.deb` |
 
 Windows and Linux (AppImage) update themselves. On macOS, install the new version over the old one; your tabs and settings stay.
