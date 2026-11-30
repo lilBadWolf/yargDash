@@ -1,10 +1,10 @@
-## 🎸 yargDash 1.5.2
+## 🎸 yargDash 1.5.3
 
-The pitch guide shows up 🎤
+The Encore instrument filter shows what it found 🔎
 
 ### 🛠️ Fixed
 
-- 🎤 **The pitch guide draws as soon as it's switched on.** Turning on **Pitch** in the lyrics view, or starting a practice song with it on, could leave the guide blank until you left the dashboard and came back. It now starts drawing straight away.
+- 🔎 **Encore search shows every part a chart has.** With an instrument picked, some results looked like they didn't have it (a drums search showing guitar-only charts) because their charter never gave that part a difficulty. Parts are now shown from the notes the chart actually has; a part without a difficulty shows without a tier.
 
 ### 🪄 New in 1.5
 
@@ -14,9 +14,9 @@ The pitch guide shows up 🎤
 
 | | |
 |---|---|
-| 🍎 macOS, Apple Silicon | `yargDash-1.5.2-mac-arm64.dmg` |
-| 🍏 macOS, Intel | `yargDash-1.5.2-mac-x64.dmg` |
-| 🪟 Windows | `yargDash-Setup-1.5.2.exe` |
+| 🍎 macOS, Apple Silicon | `yargDash-1.5.3-mac-arm64.dmg` |
+| 🍏 macOS, Intel | `yargDash-1.5.3-mac-x64.dmg` |
+| 🪟 Windows | `yargDash-Setup-1.5.3.exe` |
 | 🐧 Linux | `.AppImage` (updates itself) or `.deb` |
 
 Windows and Linux (AppImage) update themselves. On macOS, install the new version over the old one; your tabs and settings stay.

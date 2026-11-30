@@ -28,6 +28,8 @@ const DIFFICULTIES = ['expert', 'hard', 'medium', 'easy'];
 // Encore's difficulty fields -> the library's part keys (library.mjs PARTS)
 const PARTS = { guitar: 'diff_guitar', rhythm: 'diff_rhythm', coop: 'diff_guitar_coop', bass: 'diff_bass', drums: 'diff_drums',
   proDrums: 'diff_drums_real', keys: 'diff_keys', vocals: 'diff_vocals', ghl: 'diff_guitarghl', ghlBass: 'diff_bassghl' };
+// Encore's notesData.instruments (the parts a chart has notes for) -> the same part keys
+const NOTES_PART = { guitar: 'guitar', rhythm: 'rhythm', guitarcoop: 'coop', bass: 'bass', drums: 'drums', keys: 'keys', guitarghl: 'ghl', bassghl: 'ghlBass' };
 
 const strip = (s) => String(s ?? '').replace(/<[^>]*>/g, '').trim();
 const norm = (s) => strip(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -74,6 +76,9 @@ export function createEncore({ dataDir, log, broadcast, library, getDir, version
   function chartOut(c) {
     const parts = {};
     for (const [k, f] of Object.entries(PARTS)) if (Number(c[f]) >= 0) parts[k] = Number(c[f]);
+    // a part with notes but no difficulty in its song.ini (charters often leave it out): there, difficulty unknown (-1).
+    // Encore's instrument filter goes by the notes, so without this a drums search shows charts with "no drums".
+    for (const i of c.notesData?.instruments || []) { const k = NOTES_PART[i]; if (k && parts[k] == null) parts[k] = -1; }
     if (parts.proDrums == null && parts.drums != null && c.pro_drums) parts.proDrums = parts.drums;
     if (c.notesData?.hasVocals && parts.vocals == null) parts.vocals = -1;
     return {
